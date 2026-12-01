@@ -50,11 +50,11 @@ func render(hidden: Bool, caption: String, file: String) {
     placeText("Tue 11:45")
     place(symbol("battery.100"))
     place(symbol("wifi"))
-    // Toggle: mimics the default Chevron icon
-    place(symbol(hidden ? "chevron.left" : "chevron.right", 14))
+    // Toggle sits left of the revealed icons, mimicking the default Chevron icon
     if !hidden {
         for name in ["cloud.fill", "music.note", "message.fill"] { place(symbol(name)) }
     }
+    place(symbol(hidden ? "chevron.left" : "chevron.right", 14))
 
     // Caption
     let attrs: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 15, weight: .medium),
