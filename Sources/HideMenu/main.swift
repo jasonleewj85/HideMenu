@@ -55,17 +55,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             NSWorkspace.shared.notificationCenter.addObserver(
                 self, selector: #selector(appsChanged),
                 name: NSWorkspace.didLaunchApplicationNotification, object: nil)
-            if !AXIsProcessTrusted() {
-                let options = ["AXTrustedCheckOptionPrompt": true] as CFDictionary
-                _ = AXIsProcessTrustedWithOptions(options)
-            }
         } else {
             separatorItem.autosaveName = "HideMenu.separator"
             separatorItem.button?.alphaValue = 0.5
             setSeparatorDot(true)
         }
         setCollapsed(false)
-        startWatching()
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -89,66 +84,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         separatorItem.button?.image = image
     }
 
-    // MARK: Reveal on icon update
-
-    // Seconds to show the bar when a hidden app's icon changes; 0 = off.
-    private var revealSeconds: Double {
-        get { defaults.object(forKey: "revealSeconds") as? Double ?? 5 }
-        set { defaults.set(newValue, forKey: "revealSeconds") }
-    }
-
-    private var baseline: [String: String] = [:]
-    private var watchTimer: Timer?
-
-    private func startWatching() {
-        watchTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
-            self?.checkForUpdates()
-        }
-    }
-
-    // Icons expose no change notification, so compare the status items' accessibility
-    // title / description / help / value between polls. Apps that only change the image
-    // without touching those attributes cannot be detected.
-    private func checkForUpdates() {
-        guard useNative, isCollapsed, revealSeconds > 0, AXIsProcessTrusted() else { return }
-        let hidden = effectiveHidden
-        var changed = false
-        for app in NSWorkspace.shared.runningApplications {
-            guard let id = app.bundleIdentifier, hidden.contains(id) else { continue }
-            let sig = Self.statusItemSignature(pid: app.processIdentifier)
-            if let old = baseline[id], old != sig { changed = true }
-            baseline[id] = sig
-        }
-        if changed { setCollapsed(false, hideAfter: revealSeconds) }
-    }
-
-    private static func statusItemSignature(pid: pid_t) -> String {
-        let element = AXUIElementCreateApplication(pid)
-        var bar: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(element, "AXExtrasMenuBar" as CFString, &bar) == .success,
-              let bar else { return "" }
-        var children: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(bar as! AXUIElement, kAXChildrenAttribute as CFString, &children) == .success,
-              let items = children as? [AXUIElement] else { return "" }
-        let attrs = [kAXTitleAttribute, kAXDescriptionAttribute, kAXHelpAttribute, kAXValueAttribute]
-        return items.map { item in
-            attrs.map { attr -> String in
-                var v: CFTypeRef?
-                guard AXUIElementCopyAttributeValue(item, attr as CFString, &v) == .success, let v else { return "" }
-                return "\(v)"
-            }.joined(separator: "|")
-        }.joined(separator: "\n")
-    }
-
-    @objc private func setReveal(_ sender: NSMenuItem) {
-        revealSeconds = sender.representedObject as? Double ?? 0
-    }
-
     // MARK: State
 
-    private func setCollapsed(_ collapsed: Bool, hideAfter: Double? = nil) {
+    private func setCollapsed(_ collapsed: Bool) {
         isCollapsed = collapsed
-        baseline.removeAll()
         if useNative {
             if collapsed {
                 applyNativeHold()
@@ -162,7 +101,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         updateIcon()
 
         autoHideTimer?.invalidate()
-        let delay = hideAfter ?? autoHideSeconds
+        let delay = autoHideSeconds
         if !collapsed, delay > 0 {
             autoHideTimer = Timer.scheduledTimer(withTimeInterval: delay, repeats: false) { [weak self] _ in
                 self?.setCollapsed(true)
@@ -198,26 +137,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 self.lastError = error.localizedDescription
                 NSLog("HideMenu: \(error.localizedDescription)")
             }
-        }
-    }
-
-    // Per-app hiding is chosen from the menu lists, so the separator is only used on macOS <= 26.
-    private static func statusItemMidXs(pid: pid_t) -> [CGFloat] {
-        let element = AXUIElementCreateApplication(pid)
-        var bar: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(element, "AXExtrasMenuBar" as CFString, &bar) == .success,
-              let bar else { return [] }
-        var children: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(bar as! AXUIElement, kAXChildrenAttribute as CFString, &children) == .success,
-              let items = children as? [AXUIElement] else { return [] }
-        return items.compactMap { item in
-            var pos: CFTypeRef?, size: CFTypeRef?
-            var p = CGPoint.zero, s = CGSize.zero
-            guard AXUIElementCopyAttributeValue(item, kAXPositionAttribute as CFString, &pos) == .success,
-                  AXUIElementCopyAttributeValue(item, kAXSizeAttribute as CFString, &size) == .success,
-                  AXValueGetValue(pos as! AXValue, .cgPoint, &p),
-                  AXValueGetValue(size as! AXValue, .cgSize, &s) else { return nil }
-            return p.x + s.width / 2
         }
     }
 
@@ -303,7 +222,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         if useNative {
             let me = Bundle.main.bundleIdentifier
-            let trusted = AXIsProcessTrusted()
             let hidden = effectiveHidden
             var seen = Set<String>()
             var hiddenApps: [(String, String, NSImage?)] = []
@@ -313,27 +231,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 .sorted { ($0.localizedName ?? "") < ($1.localizedName ?? "") }
             for app in running {
                 guard let id = app.bundleIdentifier, seen.insert(id).inserted else { continue }
-                let isHidden = hidden.contains(id)
-                // Only list apps that really have a menu bar icon. While collapsed, hidden apps
-                // may not answer, so they are kept to let the user show them again.
-                if trusted, !(isHidden && isCollapsed), Self.statusItemMidXs(pid: app.processIdentifier).isEmpty { continue }
                 let entry = (app.localizedName ?? id, id, app.icon)
-                if isHidden { hiddenApps.append(entry) } else { shownApps.append(entry) }
+                if hidden.contains(id) { hiddenApps.append(entry) } else { shownApps.append(entry) }
             }
             for id in hidden.subtracting(seen).sorted() { hiddenApps.append((id, id, nil)) }
 
-            if trusted {
-                menu.addItem(appsMenuItem(title: "Hidden apps (\(hiddenApps.count)) — click to show",
-                                          apps: hiddenApps, action: #selector(showApp(_:))))
-                menu.addItem(appsMenuItem(title: "Shown apps (\(shownApps.count)) — click to hide",
-                                          apps: shownApps, action: #selector(hideApp(_:))))
-            } else {
-                menu.addItem(withTitle: "Can't see menu bar icons yet", action: nil, keyEquivalent: "")
-            }
-            let access = NSMenuItem(title: trusted ? "Accessibility: On ✓" : "Accessibility: Off — click to open Settings",
-                                    action: #selector(checkAccessibility), keyEquivalent: "")
-            access.target = self
-            menu.addItem(access)
+            menu.addItem(appsMenuItem(title: "Hidden apps (\(hiddenApps.count)) — click to show",
+                                      apps: hiddenApps, action: #selector(showApp(_:))))
+            menu.addItem(appsMenuItem(title: "Shown apps (\(shownApps.count)) — click to hide",
+                                      apps: shownApps, action: #selector(hideApp(_:))))
             if !Self.isInApplicationsFolder {
                 menu.addItem(withTitle: "⚠︎ Move HideMenu to /Applications for hiding to work", action: nil, keyEquivalent: "")
             }
@@ -353,20 +259,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         auto.submenu = sub
         menu.addItem(auto)
-
-        if useNative {
-            let reveal = NSMenuItem(title: "Show when hidden app updates", action: nil, keyEquivalent: "")
-            let rsub = NSMenu()
-            for (title, secs) in [("Off", 0.0), ("3 seconds", 3), ("5 seconds", 5), ("10 seconds", 10), ("30 seconds", 30)] {
-                let item = NSMenuItem(title: title, action: #selector(setReveal(_:)), keyEquivalent: "")
-                item.target = self
-                item.representedObject = secs
-                item.state = secs == revealSeconds ? .on : .off
-                rsub.addItem(item)
-            }
-            reveal.submenu = rsub
-            menu.addItem(reveal)
-        }
 
         let iconMenuItem = NSMenuItem(title: "Icon", action: nil, keyEquivalent: "")
         let iconMenu = NSMenu()
@@ -392,25 +284,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         toggleItem.menu = menu
         toggleItem.button?.performClick(nil)
         toggleItem.menu = nil
-    }
-
-    @objc private func checkAccessibility() {
-        if AXIsProcessTrusted() {
-            let alert = NSAlert()
-            alert.messageText = "Accessibility is on"
-            alert.informativeText = "HideMenu can see your menu bar icons."
-            NSApp.activate(ignoringOtherApps: true)
-            alert.runModal()
-        } else {
-            _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
-            openAccessibility()
-        }
-    }
-
-    @objc private func openAccessibility() {
-        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
-            NSWorkspace.shared.open(url)
-        }
     }
 
     private func appsMenuItem(title: String, apps: [(String, String, NSImage?)], action: Selector) -> NSMenuItem {

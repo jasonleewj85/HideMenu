@@ -15,9 +15,8 @@ A small macOS menu bar app that hides and shows menu bar icons, inspired by [Hid
 
 - Left-click the toggle icon to hide / show.
 - Right-click for:
-  - **Hidden apps / Shown apps** (macOS 27): choose which apps' icons are hidden.
+  - **Hidden apps / Shown apps** (macOS 27): choose which apps' icons are hidden. The lists include every running app, including ones with no menu bar icon.
   - **Auto-hide**: hide again after a delay.
-  - **Show when hidden app updates**: briefly reveal the bar when a hidden app's icon text changes.
   - **Icon**: choose the toggle icon design.
   - **Launch at Login**, **Quit**.
 
@@ -34,7 +33,7 @@ Requires Swift 5.9+ and macOS 13+.
 ## Notes and limits
 
 - Run it from `/Applications`. Hidden Bar reports that macOS ignores the allow-list for apps outside an Applications folder and hides them anyway.
-- **Accessibility permission** is needed to list which apps have a menu bar icon and to detect icon changes. Nothing is stored or sent anywhere.
+- No special permissions are needed.
 - Hiding is per app, not per icon. macOS system items (clock, Wi-Fi, Bluetooth, keyboard language) cannot be hidden by HideMenu; use System Settings → Control Center for those.
 - The macOS 27 mode relies on a private Apple API and may break in a future macOS update.
 - The macOS 26-and-earlier mode is untested.
