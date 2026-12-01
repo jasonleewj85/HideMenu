@@ -2,6 +2,10 @@
 
 A small macOS menu bar app that hides and shows menu bar icons, inspired by [Hidden Bar](https://github.com/consolelabs/hidden).
 
+![HideMenu demo](docs/demo.gif)
+
+*Illustration generated from code (`docs/make_demo.swift`), not a real screen recording.*
+
 ## How it works
 
 - **macOS 27+**: macOS ejects an oversized status item, so the usual "stretch a separator" trick no longer works. HideMenu instead asks macOS (through the private `MenuBarClientCore` framework, via the shim in `Sources/CShim`) to show only an allow-list of apps. Apps you hide are left off the list. The restriction is released automatically when HideMenu quits.
