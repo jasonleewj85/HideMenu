@@ -22,6 +22,10 @@ A small macOS menu bar app that hides and shows menu bar icons, inspired by [Hid
 
 ## Build and install
 
+To make a DMG: `./make_dmg.sh` creates `build/HideMenu.dmg`. Open it and drag HideMenu to Applications. The app is ad-hoc signed, not notarized, so on first launch macOS may block it: right-click the app → Open, or allow it in System Settings → Privacy & Security.
+
+Or build and copy directly:
+
 ```
 ./build_app.sh
 cp -R build/HideMenu.app /Applications/
